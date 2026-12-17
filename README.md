@@ -9,15 +9,24 @@ Build it into an existing ERP to make its processes ready for AI, or use it as t
 ERI Shell draws on experience from an ERP that a company works with every day. We are releasing it as open source piece by piece, starting with the engine.
 
 ```
-Agent (AI)      marks it as diagnosed  -> stopped: A repair counts as diagnosed only once the diagnosis is written down
-Agent (AI)      writes the diagnosis   -> diagnosed
-Maria (person)  repairs it             -> fixed
-Maria (person)  hands it back          -> stopped: A device goes back to its owner only once it is paid
+Maria (person)  takes an order for 10 pumps  -> confirmed
+Agent (AI)      ships the order              -> stopped: An order ships only when enough is in stock (stock = 4, quantity = 10)
+Agent (AI)      sends the invoice            -> stopped: An invoice goes out only once the order has shipped
+Maria (person)  receives 10 pumps            -> 14 in stock
+Agent (AI)      ships the order              -> shipped, 4 pumps left
+Agent (AI)      sends the invoice            -> sent
 ```
 
 ## Why
 
-Giving an AI agent access to a business system usually means trusting a prompt. ERI Shell puts the rules into the engine instead. The agent chooses freely among the steps the rules allow. When a rule stops it, it gets a sentence it can act on.
+An ERP was built for people who know the process. An AI agent does not know it, and a prompt is a weak place to keep the rules of a company. ERI Shell puts them into the engine. The agent chooses freely among the steps the rules allow. When a rule stops it, it gets a sentence it can act on.
+
+Think of an agent harness, but for ERP logic instead of code. You bring the model.
+
+## What you can build
+
+- **Make an existing ERP ready for AI.** Describe a process, let the engine decide which steps are possible, and give your agent its commands as tools. Your ERP keeps its screens.
+- **Build your own AI ERP.** Start with articles, orders and invoices, or with whatever your business runs on. New types, states and rules are data, so they need no migration and no release.
 
 ## Try it
 
@@ -30,11 +39,11 @@ npm install
 npm run example
 ```
 
-The example builds a repair shop from one object type, four states and two rules. Then a person and a scripted agent work on the same repair. Both files are short: [the repair shop](examples/repair-shop/repair-shop.jsonl) and [the script that plays it](examples/repair-shop/run.ts).
+The example is a small ERP with articles, orders, invoices and two rules. A person and a scripted agent take an order from stock to invoice. Both files are short: [the ERP](examples/order-to-invoice/order-to-invoice.jsonl) and [the script that plays it](examples/order-to-invoice/run.ts).
 
 ## How it works
 
-- An **object** has fields and states, such as a repair or an order.
+- An **object** has fields and states, such as an order or an invoice.
 - Reaching a state is an **event**. An event links to the **actions** that are possible next.
 - A **rule** is a condition on an action, with the sentence people and agents see when it stops them.
 - Every change is recorded with its author and can be traced. Nothing is overwritten. Changes to the process itself can be reverted.
@@ -48,8 +57,13 @@ const db = await openDb("pglite:./data");
 await setup(db);
 
 const eri = connect(async () => db, "Maria");
-await eri.call("object.create", { type: "repair", values: { device: "Espresso machine" } });
+await eri.call("object.create", { type: "order", values: { customer: "Miller Ltd", article: "article-1", quantity: 10 } });
+
+// Ask before acting: is this step possible, and if not, why?
+await eri.call("object.check", { type: "order", id: "order-1", changes: ["shipped"] });
 ```
+
+This assumes the types from the example. The package is not on npm yet; inside the repository, import from `./src/index.js`.
 
 `await eri.tools()` returns all commands with a description and a JSON schema for their input, ready to hand to a model as tools.
 
@@ -70,7 +84,11 @@ Dates such as "today" follow `ERI_TIME_ZONE` and default to UTC.
 
 ## What is open and what is not
 
-ERI Shell is licensed under Apache 2.0 and works on its own, without a time limit. We are building a user interface, ready-made process packages and hosted models on top of it. Those are separate products, not part of this repository and not needed to use it.
+| Part | Where it stands |
+|---|---|
+| Engine: types, states, rules, history, packages | Open source under Apache 2.0, in this repository, without a time limit |
+| Further parts of the shell, such as the simulation environment and interfaces like MCP | Not released yet; we publish the shell piece by piece |
+| User interface and ready-made process packages | Separate commercial products, not needed to use the engine |
 
 ## Status
 
