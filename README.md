@@ -20,8 +20,8 @@ Giving an AI agent access to a business system usually means trusting a prompt. 
 You need Node.js 22. A database is built in, and the example runs without a model or an API key.
 
 ```
-git clone https://github.com/flixconomy/open-eri-shell.git
-cd open-eri-shell
+git clone https://github.com/flixconomy/open-eri.git
+cd open-eri
 npm install
 npm run example
 ```
