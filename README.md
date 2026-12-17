@@ -1,10 +1,10 @@
 # ERI Shell
 
-**A logic engine for ERP. People and AI work by the same rules.**
+**Build your own AI-ready ERP. You decide the structure and the rules, and AI helps you change them.**
 
-ERI Shell holds the logic of an ERP: objects, states and rules, described as data. It tells everyone who works with it which steps are possible right now, and why a step is not. It makes no difference whether a person or an AI agent is asking.
+ERI Shell is the logic engine underneath. Most ERP systems come with a fixed logic, and the company adapts to it. Here it is the other way round. You describe your own objects, states and rules as data. When your business changes, you tell your AI what should be different, and it adapts the logic. No rigid processes, no custom code.
 
-Build it into an existing ERP to make its processes ready for AI, or use it as the core of your own AI ERP.
+People and AI then work by the same rules. The engine tells everyone who works with it which steps are possible right now, and why a step is not. It makes no difference whether a person or an AI agent is asking.
 
 ERI Shell draws on experience from an ERP that a company works with every day. We are releasing it as open source piece by piece, starting with the engine.
 
@@ -25,8 +25,36 @@ Think of an agent harness, but for ERP logic instead of code. You bring the mode
 
 ## What you can build
 
-- **Make an existing ERP ready for AI.** Describe a process, let the engine decide which steps are possible, and give your agent its commands as tools. Your ERP keeps its screens.
-- **Build your own AI ERP.** Start with articles, orders and invoices, or with whatever your business runs on. New types, states and rules are data, so they need no migration and no release.
+An ERP that fits your company and that AI can work in from day one. Start with articles, orders and invoices, or with whatever your business runs on. The engine brings what every ERP needs underneath:
+
+- your own types of objects, with fields, states and references between them
+- rules that hold for every person and every agent
+- computed values, such as what is still open on an order
+- a complete history with the author of every step
+- commands that a model can use as tools
+
+## Change it as you go
+
+Structure and rules are entries, not code. Adding a rule takes one command, and it applies to the next step anyone takes:
+
+```ts
+await eri.call("logic.apply", {
+  source: "maria",
+  entries: [{
+    kind: "rule",
+    rule: {
+      code: "total-above-zero",
+      message: "An invoice needs a total above zero",
+      origin: "Maria",
+      actions: ["invoice.sent"],
+      condition: { type: "field", object: "invoice", field: "total", is: "greater", value: 0 },
+    },
+    by: "Maria", reason: "Empty invoices went out", at: "2026-01-05T09:00:00Z",
+  }],
+});
+```
+
+Nobody has to write this by hand. The commands that change the logic are tools like all others, so your AI can write the entry from a sentence. A rule applies right away, a new type only once it is accepted. The log shows who changed what and why. If a rule turns out to be wrong, `logic.revert` brings back the version before it.
 
 ## Try it
 
@@ -60,7 +88,7 @@ const eri = connect(async () => db, "Maria");
 await eri.call("object.create", { type: "order", values: { customer: "Miller Ltd", article: "article-1", quantity: 10 } });
 
 // Ask before acting: is this step possible, and if not, why?
-await eri.call("object.check", { type: "order", id: "order-1", changes: ["shipped"] });
+await eri.call("object.check", { type: "order", id: "order-1", change: ["shipped"] });
 ```
 
 This assumes the types from the example. The package is not on npm yet; inside the repository, import from `./src/index.js`.

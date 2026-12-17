@@ -2,7 +2,7 @@
   "name": "eri-shell",
   "version": "0.1.0",
   "private": true,
-  "description": "A logic engine for ERP. People and AI work by the same rules.",
+  "description": "Build your own AI-ready ERP. A logic engine with your structure and your rules.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
