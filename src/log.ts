@@ -107,7 +107,8 @@ export async function applyEntries(db: Db, e: { entries?: unknown; source?: unkn
   if (!source) throw new FieldError("source", "source says where the lines come from, e.g. repair-shop.jsonl");
   if (!Array.isArray(e.entries)) throw new FieldError("entries", "entries is a list of lines (or {code, content})");
   const lines = e.entries.map((z, i) => {
-    const wrapped = object(z) && object(z.content) && !("kind" in z);
+    const cached = object(z) && typeof z.seq === "number" && object(z.content) && typeof z.content.kind === "string";
+    const wrapped = object(z) && object(z.content) && (!("kind" in z) || cached);
     const content = checkContent(wrapped ? z.content : z, `entries[${i}]`);
     return { content, code: wrapped ? text((z as Record<string, unknown>).code) : null };
   });
