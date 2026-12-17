@@ -1,8 +1,12 @@
 # ERI Shell
 
-**Describe how your business works. People and AI then follow the same rules.**
+**A logic engine for ERP. People and AI work by the same rules.**
 
-ERI Shell is an open engine for business processes. You describe objects, states and rules as data. The engine tells everyone who works with it which steps are possible right now, and why a step is not. It makes no difference whether a person or an AI agent is asking.
+ERI Shell holds the logic of an ERP: objects, states and rules, described as data. It tells everyone who works with it which steps are possible right now, and why a step is not. It makes no difference whether a person or an AI agent is asking.
+
+Build it into an existing ERP to make its processes ready for AI, or use it as the core of your own AI ERP.
+
+ERI Shell draws on experience from an ERP that a company works with every day. We are releasing it as open source piece by piece, starting with the engine.
 
 ```
 Agent (AI)      marks it as diagnosed  -> stopped: A repair counts as diagnosed only once the diagnosis is written down

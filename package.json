@@ -2,7 +2,7 @@
   "name": "eri-shell",
   "version": "0.1.0",
   "private": true,
-  "description": "An open engine for business processes. People and AI agents follow the same rules.",
+  "description": "A logic engine for ERP. People and AI work by the same rules.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
