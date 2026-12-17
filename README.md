@@ -34,6 +34,8 @@ ERI Shell gives you the logic, the structure, the engine and the building blocks
 | **Logic** | An event leads to possible actions, and a completed action to the next event. Conditions decide when an action is possible. | Included |
 | **Structure** | A few basic concepts carry all logic: events, actions, the links between them and the rules that refine them. You switch packages on as you need them. | Included |
 | **Engine** | It plays the logic the same way every time. Every step is in the log, whether a person took it or the AI. | Included |
+| **Properties** | Extra sets of fields an object can carry beyond its type, such as the dimensions of a screw on an article. One article is a screw, another a nut, and each shows its own fields. | Included |
+| **Packages and areas** | Types, flows and properties belong to a package and an area, so a growing ERP stays in order. | Included |
 | **Building blocks** | Order, delivery note, invoice and payment come as a working example that you can take over and change. | Included |
 | **Simulation** | Simulated customers, suppliers and banks act around your company, so you can test how the AI behaves before it goes live. | Coming |
 | **Interfaces** | API with webhooks, MCP for AI, OPC UA and MQTT for machines, EDI for documents, OAuth and SSO. | Coming |
@@ -107,7 +109,8 @@ This assumes the types from the example. The package is not on npm yet; inside t
 | `object.create`, `object.update`, `object.batch` | work on objects, one at a time or several at once |
 | `object.get`, `object.list`, `object.check` | read objects and ask which steps are possible |
 | `logic.apply`, `logic.entries`, `logic.link`, `logic.revert` | add, read, link and revert rules |
-| `logic.settings.*`, `logic.package.*` | settings and packages |
+| `properties.define` | define properties that objects of several types can carry |
+| `logic.settings.*`, `logic.package.*` | settings, packages and which package an item belongs to |
 
 ## Database
 
