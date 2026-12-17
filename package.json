@@ -1,0 +1,42 @@
+{
+  "name": "eri-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An open engine for business processes. People and AI agents follow the same rules.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "example": "tsx examples/repair-shop/run.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.4.4",
+    "postgres": "3.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flixconomy/open-eri-shell.git"
+  }
+}
