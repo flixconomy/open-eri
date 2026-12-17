@@ -23,7 +23,7 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "example": "tsx examples/order-to-invoice/run.ts"
+    "example": "tsx examples/order-to-payment/run.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.4.4",

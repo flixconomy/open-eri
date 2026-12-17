@@ -51,8 +51,8 @@ describe("Log entries", () => {
   });
   it("apply: in order, repeatable by hash, one bad line applies nothing", async () => {
     const lines = [created("a"), created("b", "2026-12-12T10:01:00Z"), { code: "a", content: back("a") }];
-    expect(await applyEntries(db, { source: "order-to-invoice.jsonl", entries: lines }, "shell")).toEqual({ fresh: 3, already_there: 0, revision: 3 });
-    expect(await applyEntries(db, { source: "order-to-invoice.jsonl", entries: lines }, "shell")).toEqual({ fresh: 0, already_there: 3, revision: 3 });
+    expect(await applyEntries(db, { source: "order-to-payment.jsonl", entries: lines }, "shell")).toEqual({ fresh: 3, already_there: 0, revision: 3 });
+    expect(await applyEntries(db, { source: "order-to-payment.jsonl", entries: lines }, "shell")).toEqual({ fresh: 0, already_there: 3, revision: 3 });
     const r = await entries(db, {});
     expect(r.entries.map((e) => [e.seq, e.kind, e.code])).toEqual([[1, "created", null], [2, "created", null], [3, "reverted", "a"]]);
     await expect(applyEntries(db, { source: "q", entries: [created("c"), { title: "without kind" }] }, "shell")).rejects.toMatchObject({ field: "entries[1].kind" });

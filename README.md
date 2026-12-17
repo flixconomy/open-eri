@@ -15,6 +15,8 @@ Agent (AI)      sends the invoice            -> stopped: An invoice goes out onl
 Maria (person)  receives 10 pumps            -> 14 in stock
 Agent (AI)      ships the order              -> shipped, 4 pumps left
 Agent (AI)      sends the invoice            -> sent
+Maria (person)  books a payment of 1000      -> 290 still open
+Agent (AI)      marks the invoice as paid    -> stopped: An invoice is paid only once nothing is open (open = 290)
 ```
 
 ## Why
@@ -23,15 +25,18 @@ An ERP was built for people who know the process. An AI agent does not know it, 
 
 Think of an agent harness, but for ERP logic instead of code. You bring the model.
 
-## What you can build
+## Don't start from zero
 
-An ERP that fits your company and that AI can work in from day one. Start with articles, orders and invoices, or with whatever your business runs on. The engine brings what every ERP needs underneath:
+ERI Shell gives you the logic, the structure, the engine and the building blocks for an ERP that fits your company and that AI can work in.
 
-- your own types of objects, with fields, states and references between them
-- rules that hold for every person and every agent
-- computed values, such as what is still open on an order
-- a complete history with the author of every step
-- commands that a model can use as tools
+| | What you get | |
+|---|---|---|
+| **Logic** | An event leads to possible actions, and a completed action to the next event. Conditions decide when an action is possible. | Included |
+| **Structure** | A few basic concepts carry all logic: events, actions, the links between them and the rules that refine them. You switch packages on as you need them. | Included |
+| **Engine** | It plays the logic the same way every time. Every step is in the log, whether a person took it or the AI. | Included |
+| **Building blocks** | Order, delivery note, invoice and payment come as a working example that you can take over and change. | Included |
+| **Simulation** | Simulated customers, suppliers and banks act around your company, so you can test how the AI behaves before it goes live. | Coming |
+| **Interfaces** | API with webhooks, MCP for AI, OPC UA and MQTT for machines, EDI for documents, OAuth and SSO. | Coming |
 
 ## Change it as you go
 
@@ -67,7 +72,7 @@ npm install
 npm run example
 ```
 
-The example is a small ERP with articles, orders, invoices and two rules. A person and a scripted agent take an order from stock to invoice. Both files are short: [the ERP](examples/order-to-invoice/order-to-invoice.jsonl) and [the script that plays it](examples/order-to-invoice/run.ts).
+The example is a small ERP with articles, orders, delivery notes, invoices, payments and three rules. A person and a scripted agent take an order all the way to the payment. Both files are short: [the ERP](examples/order-to-payment/order-to-payment.jsonl) and [the script that plays it](examples/order-to-payment/run.ts).
 
 ## How it works
 
@@ -114,8 +119,8 @@ Dates such as "today" follow `ERI_TIME_ZONE` and default to UTC.
 
 | Part | Where it stands |
 |---|---|
-| Engine: types, states, rules, history, packages | Open source under Apache 2.0, in this repository, without a time limit |
-| Further parts of the shell, such as the simulation environment and interfaces like MCP | Not released yet; we publish the shell piece by piece |
+| Logic, structure, engine and the example | Open source under Apache 2.0, in this repository, without a time limit |
+| Simulation and interfaces | Coming; we publish the shell piece by piece |
 | User interface and ready-made process packages | Separate commercial products, not needed to use the engine |
 
 ## Status
