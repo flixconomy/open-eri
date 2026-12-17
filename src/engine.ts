@@ -1,7 +1,7 @@
 /** The commands of the engine and the client that calls them. */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { FieldError, LIMIT, StaleRevision, applyEntries, entries, perTypeWithFlow, revert, type LineCheck } from "./log.js";
-import { CREATE, NEW_ACTION, NEW_TYPE, UPDATED, acceptType, batchObjects, checkObject, createObject, defineFlow, defineType, effectiveLinkPairs, flows, getObject, listObjects, pointingToVia, proposals, setupObjects, type Notify, type ObjectType, typeStaysReadable, types, updateObjectCommand } from "./objects.js";
+import { CREATE, NEW_ACTION, NEW_TYPE, UPDATED, acceptType, assignPackage, batchObjects, checkAssignment, checkObject, createObject, defineFlow, defineProperties, defineType, effectiveLinkPairs, flows, getObject, layout, listObjects, pointingToVia, properties, proposals, setupObjects, type Notify, type ObjectType, typeStaysReadable, types, updateObjectCommand, withChoosable } from "./objects.js";
 import { type Db } from "./db.js";
 import { checkCondition, fieldsIn, type Condition } from "./condition.js";
 import { CHAT, GOAL_REACHED, GOAL_SET } from "./names.js";
@@ -21,21 +21,26 @@ export const TOOLS = [
   },
   {
     name: "logic.package.list", title: "Read logic packages", risk: "read",
-    description: "For each package the installed versions, whether it is enabled and which version is in effect.",
+    description: "Per package the installed versions, whether it is on and which version applies; also the layout: which item belongs to which package and area.",
     parameters: { type: "object", properties: {}, required: [] },
   },
   {
-    name: "logic.package.install", title: "Install a logic package", risk: "write",
+    name: "logic.package.assign", title: "Assign items to a package", risk: "write",
+    description: "Assigns items of the logic to a package and within it to an area (e.g. type:article and properties:screw to article, properties); a later assignment of the same item applies. The logic itself does not change. title: how people read package and area.",
+    parameters: { type: "object", properties: { items: { type: "array", items: { type: "string" }, description: "<category>:<name>, categories type, flow, properties, setting, link, rule" }, package: { type: "string" }, area: { type: "string" }, title: { type: "object", properties: { package: { type: "string" }, area: { type: "string" } } }, reason: { type: "string" } }, required: ["items", "package", "area"] },
+  },
+  {
+    name: "logic.package.install", title: "Install a logic package", risk: "write", switchesLogic: true,
     description: "Installs the logic of a package in a version: content is {package, origin, entries, layout?}, manifest is only stored. Without content the package is created empty, then package is required. A version never changes; the same content again is already_there. Enables nothing, your own logic stays.",
     parameters: { type: "object", properties: { package: { type: "string", description: "Required without content" }, version: { type: "string" }, title: { type: "string" }, content: { type: "object", description: "Without content: package without logic" }, manifest: { type: "object" } }, required: ["version"] },
   },
   {
-    name: "logic.package.enable", title: "Enable a logic package", risk: "write",
+    name: "logic.package.enable", title: "Enable a logic package", risk: "write", switchesLogic: true,
     description: "Enables an installed package in a version (or switches to another version). Every change is a new line.",
     parameters: { type: "object", properties: { package: { type: "string" }, version: { type: "string" }, reason: { type: "string" } }, required: ["package", "version"] },
   },
   {
-    name: "logic.package.disable", title: "Disable a logic package", risk: "write",
+    name: "logic.package.disable", title: "Disable a logic package", risk: "write", switchesLogic: true,
     description: "Disables a package; its logic is no longer in effect. It stays installed.",
     parameters: { type: "object", properties: { package: { type: "string" }, reason: { type: "string" } }, required: ["package"] },
   },
@@ -47,9 +52,9 @@ export const TOOLS = [
   {
     name: "logic.settings.set", title: "Change a logic setting", risk: "write",
     asAction: true,
-    prefill: { extendSetting: { key: "key", value: "value" } },
+    prefill: { previousSetting: { key: "key", value: "value" } },
     store: "setting",
-    description: "Writes a setting of the instance as a new line; value null takes it back. As an action, an object given as value is added to the current one (lists by title or name; equal ones are replaced, nothing is dropped).",
+    description: "Sets a setting of the instance as a new line, e.g. key logic, value only-logged; value null takes it back. The value replaces the previous one completely: for an object such as menu you send the whole value, with everything that should stay; the answer names what is dropped.",
     parameters: { type: "object", properties: { key: { type: "string" }, value: {}, reason: { type: "string" } }, required: ["key", "value"] },
   },
   {
@@ -67,8 +72,8 @@ export const TOOLS = [
   {
     name: "type.define", title: "Define an object type", risk: "write",
     asAction: true,
-    description: `${NEW_TYPE} Proposes a type of object, or a new definition (for example one more field); it takes effect only after type.accept. A new definition replaces the old one completely: for an existing type, read its current definition with type.list first and send it back in full with your change; the answer lists under dropped what is missing compared to the current version. fields: {name, title (short, as a column header), description, type (text, number, amount, date, reference, computed), unit, to (for reference: the type it points to), required, formula (for computed), default: {when: [create or states], value: {today: true} or {via: reference field, field} or {field} or {date: field, plus_days: number or {field}}} (fills an empty field on create or on change to the state)}. states: {name, title, initial: true if an object can also start there, next: [states that can follow; type.accept turns each into a link]}; initial: the state of a new object unless chosen; title_fields: own fields that make up the title of an object (otherwise its id). columns: own fields shown in a list of this type, in this order (otherwise all). symbol: an icon name for user interfaces. create_title: the title of the action that creates an object. direct: true if objects of this type arise in a conversation and are handled right there. flow: the name of a flow (type.list names them); the type then has its states and its initial state, and states only lists its own in addition.`,
-    parameters: { type: "object", properties: { name: { type: "string" }, title: { type: "string" }, fields: { type: "array", items: { type: "object" } }, states: { type: "array", items: { type: "object" } }, initial: { type: "string" }, title_fields: { type: "array", items: { type: "string" } }, columns: { type: "array", items: { type: "string" } }, symbol: { type: "string" }, direct: { type: "boolean" }, create_title: { type: "string" }, flow: { type: "string" }, reason: { type: "string" } }, required: ["name", "title", "fields"] },
+    description: `${NEW_TYPE} Proposes a type of object, or a new definition (for example one more field); it takes effect only after type.accept. A new definition replaces the old one completely: for an existing type, read its current definition with type.list first and send it back in full with your change (all fields, own states, flow, initial, title_fields, columns, symbol, direct, create_title), even if only the columns or one field change; the answer lists under dropped what is missing compared to the current version. The definition is an entry of the business logic. fields: {name, title (short, as a column header), description (the sentence that explains it), type (text, number, amount, date, reference, computed, properties), unit, to (for reference: the type it points to), choosable (for properties: the properties an object can choose; to allow another one, send the whole definition with a longer choosable), required, formula (for computed), default: {when: [create or states], value: {today: true} or {via: reference field, field} or {field} or {date: field, plus_days: number or {field}}} (fills an empty field on create or on change into the state)}. states: {name, title, initial: true if an object can also start there, next: [states it can move to from here; type.accept makes each one a link, without next nothing changes]}; initial: the state of a new object when none is chosen; title_fields: own fields that make up the title of an object (otherwise its code). columns: what a list of this type shows, in this order: own fields, plus _title for the title of the object and _state for its state; what is missing, the list does not show (without columns: title, state and all fields). To remove or move a column, change columns, not title_fields. symbol: the symbol of the type in the menu, a name of the user interface (activity, banknote, basket, beer, book-open, bot, box, boxes, building, cable, calculator, clipboard-list, clock, code2, contact, cpu, database, factory, fan, file-invoice, file-signature, file-text, git-branch, globe, hammer, hash, home, inbox, kanban-square, key, layers, layout-kanban, mail, map, map-pin, message-circle, package, package-open, palette, receipt, receipt-tax, settings, settings2, share2, shield-check, shopping-cart, sliders-horizontal, sparkles, target, ticket, truck, undo2, users, warehouse, workflow, zap); the same names apply to symbol on a section of the menu setting. create_title: the title of the action that creates an object of the type (otherwise "Create <title>"). direct: true if objects of the type are created in the conversation and handled there right away (such as a recognized intent); they never show up as open work, in the menu or among new events, but fully in the history. flow: the name of a flow (type.list names them); the type then has its states and its initial state, and states names only its own in addition. package and area: which package and area the item belongs to (e.g. article, properties); without them the previous assignment stays, otherwise the item has no package.`,
+    parameters: { type: "object", properties: { package: { type: "string" }, area: { type: "string" }, name: { type: "string" }, title: { type: "string" }, fields: { type: "array", items: { type: "object" } }, states: { type: "array", items: { type: "object" } }, initial: { type: "string" }, title_fields: { type: "array", items: { type: "string" } }, columns: { type: "array", items: { type: "string" } }, symbol: { type: "string" }, direct: { type: "boolean" }, create_title: { type: "string" }, flow: { type: "string" }, reason: { type: "string" } }, required: ["name", "title", "fields"] },
   },
   {
     name: "type.accept", title: "Accept an object type", risk: "write",
@@ -78,15 +83,21 @@ export const TOOLS = [
   },
   {
     name: "type.list", title: "Read object types", risk: "read",
-    description: "All types in effect with fields and states (for a type with a flow: those of the flow, then its own), plus the open proposals and the flows.",
+    description: "All types in effect with fields and states (for a type with a flow: those of the flow, then its own), plus open proposals, the flows and the properties.",
     parameters: { type: "object", properties: {}, required: [] },
   },
   {
     name: "flow.define", title: "Define a flow", risk: "write",
     asAction: true,
     prefill: { flowOfObject: { name: "name", title: "title", initial: "initial", states: "states" } },
-    description: "Defines a flow, or creates it if it does not exist yet: states ({name, title, final: true for an end, initial: true if an object can also start there}) and the initial state once, for all types that refer to it with flow; a type's own states come before the first final one. A new version replaces the previous one and takes effect at once for each of these types; a state that still holds objects cannot be dropped. The answer names the types that use it.",
-    parameters: { type: "object", properties: { name: { type: "string" }, title: { type: "string" }, states: { type: "array", items: { type: "object" } }, initial: { type: "string" }, reason: { type: "string" } }, required: ["name", "title", "states"] },
+    description: "If a flow does not exist yet, it is created here. Defines a flow (as an action on an object with a flow, its states are prefilled; states you give replace them completely, the answer names what is dropped): states ({name, title, final: true for an end, initial: true if an object can also start there; it is then chosen on create}) and the initial state once, for all types that refer to it with flow; the own states of a type come before the first end. A new version replaces the previous one and applies at once to each of these types; a state that still holds objects is not dropped. The answer names the types that use it. package and area: which package and area the item belongs to (e.g. article, properties); without them the previous assignment stays, otherwise the item has no package.",
+    parameters: { type: "object", properties: { package: { type: "string" }, area: { type: "string" }, name: { type: "string" }, title: { type: "string" }, states: { type: "array", items: { type: "object" } }, initial: { type: "string" }, reason: { type: "string" } }, required: ["name", "title", "states"] },
+  },
+  {
+    name: "properties.define", title: "Define properties", risk: "write",
+    asAction: true,
+    description: "If properties do not exist yet, they are created here. Properties are named fields ({name, title, type}) that an object can carry in addition to its type, such as the dimensions of a screw on an article; objects of different types can carry the same ones. Which ones an object carries is stored in a field of the type with type properties (type.define). The same name replaces the previous version. package and area: which package and area the item belongs to (e.g. article, properties); without them the previous assignment stays, otherwise the item has no package.",
+    parameters: { type: "object", properties: { package: { type: "string" }, area: { type: "string" }, name: { type: "string" }, title: { type: "string" }, fields: { type: "array", items: { type: "object" } }, reason: { type: "string" } }, required: ["name", "title", "fields"] },
   },
   {
     name: "object.create", title: "Create an object", risk: "write",
@@ -121,6 +132,21 @@ export const TOOLS = [
 ] as const;
 
 type Call = (db: Db, e: Record<string, unknown>, who: string, notify?: Notify) => Promise<unknown>;
+
+async function withPackage(db: Db, e: Record<string, unknown>, who: string, category: "type" | "flow" | "properties", definiere: () => Promise<Record<string, unknown>>) {
+  const named = e.package !== undefined || e.area !== undefined;
+  const angabe = { package: e.package, area: e.area };
+  if (named) checkAssignment(angabe);
+  const r = await definiere();
+  const item = `${category}:${String(e.name).trim()}`;
+  const now = await layout(db);
+  if (named) {
+    const z = await assignPackage(db, { ...angabe, items: [item], reason: e.reason }, who, false);
+    return withHints({ ...r, package: { package: z.package, area: z.area, ...("seq" in z ? { seq: z.seq } : {}) } });
+  }
+  const da = now.items[item];
+  return withHints({ ...r, package: da ?? null, ...(da ? {} : { without_package: `Without package and area, ${item} has no package. The packages are: ${[...new Set(Object.values(now.items).map((x) => x.package))].sort().join(", ") || "none yet"}.` }) });
+}
 
 const ruleCheck = (allTypes: Map<string, ObjectType>, allFlows: Map<string, { name: string }> = new Map()): LineCheck => (content) => {
   if (content.kind === "rule" && allFlows.size) {
@@ -182,7 +208,11 @@ function withHints<R extends Record<string, unknown>>(r: R): R & { hints?: strin
 
 const EXECUTE: Record<(typeof TOOLS)[number]["name"], Call> = {
   "logic.entries": (db, e) => entries(db, e),
-  "logic.apply": async (db, e, who) => applyEntries(db, e, who, ruleCheck(await types(db), await flows(db))),
+  "logic.apply": async (db, e, who) => {
+    const props = await properties(db);
+    const all = new Map([...(await types(db))].map(([n, a]) => [n, withChoosable(a, props)]));
+    return applyEntries(db, e, who, ruleCheck(all, await flows(db)));
+  },
   "logic.link": async (db, e, who) => {
     const all = await types(db);
     const commands = new Set<string>(TOOLS.filter((w) => "asAction" in w && w.asAction).map((w) => w.name));
@@ -199,7 +229,8 @@ const EXECUTE: Record<(typeof TOOLS)[number]["name"], Call> = {
     const line = { kind: "link", by: who, reason: typeof e.reason === "string" ? e.reason : "", at: new Date().toISOString(), link: { id: `${on}>${action}`, on, action } };
     return applyEntries(db, { source: "logic.link", entries: [line] }, who, ruleCheck(all));
   },
-  "logic.package.list": (db) => list(db),
+  "logic.package.list": async (db) => ({ ...(await list(db)), layout: await layout(db) }),
+  "logic.package.assign": (db, e, who) => assignPackage(db, e, who),
   "logic.package.install": (db, e, who) => install(db, e, who),
   "logic.package.enable": (db, e, who) => switchPackage(db, e, true, who),
   "logic.package.disable": (db, e, who) => switchPackage(db, e, false, who),
@@ -213,7 +244,7 @@ const EXECUTE: Record<(typeof TOOLS)[number]["name"], Call> = {
     const taken = new Set([...TOOLS.filter((w) => "asAction" in w && w.asAction).map((w) => w.name), GOAL_REACHED, GOAL_SET].map((n) => n.slice(0, n.indexOf("."))));
     if (typeof e.name === "string" && taken.has(e.name.trim()))
       throw new FieldError("name", `The name ${e.name.trim()} belongs to the commands or nodes of the shell (${[...taken].join(", ")}); choose another one.`);
-    return withHints(await defineType(db, e, who));
+    return withPackage(db, e, who, "type", () => defineType(db, e, who));
   },
   "type.accept": async (db, e, who) => {
     const accepted = await acceptType(db, e, who);
@@ -236,8 +267,9 @@ const EXECUTE: Record<(typeof TOOLS)[number]["name"], Call> = {
     if (!sections || sections.some((a) => Array.isArray(a?.types) && a.types.includes(e.name))) return withHints({ ...r, ...withoutCreate });
     return withHints({ ...r, ...withoutCreate, menu: `The type is not in the menu: the setting menu does not name it in any section (${sections.map((a) => String(a?.title ?? "")).join(", ")}). Add it with logic.settings.set menu.` });
   },
-  "flow.define": async (db, e, who) => withHints(await defineFlow(db, e, who)),
-  "type.list": async (db) => ({ ok: true, flows: [...(await flows(db)).values()], types: [...(await types(db)).values()], proposals: [...(await proposals(db)).values()] }),
+  "flow.define": (db, e, who) => withPackage(db, e, who, "flow", () => defineFlow(db, e, who)),
+  "type.list": async (db) => ({ ok: true, flows: [...(await flows(db)).values()], properties: [...(await properties(db)).values()], types: [...(await types(db)).values()], proposals: [...(await proposals(db)).values()] }),
+  "properties.define": (db, e, who) => withPackage(db, e, who, "properties", () => defineProperties(db, e, who)),
   "object.create": async (db, e, who, notify) => createObject(await withObjects(db), e, who, notify),
   "object.update": async (db, e, who, notify) => updateObjectCommand(await withObjects(db), e, who, notify),
   "object.batch": async (db, e, who, notify) => batchObjects(await withObjects(db), e, who, notify),

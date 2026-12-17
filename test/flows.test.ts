@@ -43,7 +43,7 @@ afterAll(async () => { await empty.close(); });
 
 describe("Applying rules on a flow", () => {
   it("checked for each type that uses the flow: fine if it is fine for every one; otherwise a sentence with the type", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("flow.define", { name: "document", title: "Document", states: [{ name: "draft", title: "Draft" }, { name: "released", title: "Released" }], initial: "draft" });
     await z.call("type.define", { name: "offer", title: "Offer", fields: [{ name: "ref_no", title: "Reference", type: "text" }], flow: "document" });
     await z.call("type.accept", { name: "offer" });

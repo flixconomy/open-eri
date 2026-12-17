@@ -24,7 +24,7 @@ afterAll(async () => { await empty.close(); });
 describe("Transitions after type.accept", () => {
   it("if writing fails, the type is in effect, and the answer says: type accepted, transitions not set, with the reason", async () => {
     const { connect } = await import("../src/engine.js");
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("type.define", { name: "inspection", title: "Inspection", fields: [], initial: "draft", states: [{ name: "draft", title: "Draft", next: ["done"] }, { name: "done", title: "Done" }] });
     const r = await z.call("type.accept", { name: "inspection" });
     expect(r).toMatchObject({ ok: true, transitions: { not_set: "Type accepted, transitions not set: Trial: writing failed" } });

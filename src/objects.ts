@@ -2,13 +2,13 @@
 import { empty, evaluate, fieldsIn, type Condition } from "./condition.js";
 import { type Db } from "./db.js";
 import { FieldError, StaleRevision, effectiveLines, effectiveLinksFrom, entries, write } from "./log.js";
+import { settings } from "./packages.js";
 import { today } from "./time.js";
 import { effectiveRules, type LogEntry } from "./rules.js";
 import { matchesPattern } from "./pattern.js";
-import { settings } from "./packages.js";
 import { type Occurrence } from "./types.js";
 
-const FIELD_TYPES = ["text", "number", "amount", "date", "reference", "computed"] as const;
+const FIELD_TYPES = ["text", "number", "amount", "date", "reference", "computed", "properties"] as const;
 
 type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -44,12 +44,14 @@ const NEW_FLOW = "flow.define creates a new flow.";
 
 export const NEW_ACTION = "New actions and events come with a new type (type.define) or a new state in the flow (flow.define).";
 
-type FieldDefinition = { name: string; title: string; description?: string; type: FieldType; unit?: string; to?: string; required?: boolean; formula?: Formula; default?: FieldDefault };
+type FieldDefinition = { name: string; title: string; description?: string; type: FieldType; unit?: string; to?: string; choosable?: string[]; required?: boolean; formula?: Formula; default?: FieldDefault };
 
 type State = { name: string; title: string; initial?: true; final?: boolean };
 
 export type ObjectType = { name: string; title: string; fields: FieldDefinition[]; states: State[]; initial?: string; title_fields?: string[]; columns?: string[]; symbol?: string; direct?: true; create_title?: string;
    flow?: string };
+
+type Properties = { name: string; title: string; fields: FieldDefinition[] };
 
 type Flow = { name: string; title: string; states: (State & { final?: boolean })[]; initial: string };
 
@@ -80,6 +82,10 @@ export async function setupObjects(db: Db): Promise<void> {
 }
 
 const NAME = /^[a-z][a-z0-9_-]*$/;
+
+const COLUMN_TITLE = "_title", COLUMN_STATE = "_state";
+
+const KEIN_FELD: readonly unknown[] = [COLUMN_TITLE, COLUMN_STATE];
 
 export const UPDATED = "updated";
 
@@ -135,12 +141,6 @@ export async function types(db: Db): Promise<Map<string, ObjectType>> {
   const list = await allEntries(db);
   const already = TYPES.get(list);
   if (already) return new Map(already);
-  const m = typesFrom(list);
-  TYPES.set(list, m);
-  return new Map(m);
-}
-
-function typesFrom(list: Record<string, unknown>[]): Map<string, ObjectType> {
   const m = new Map<string, ObjectType>();
   for (const z of list) {
     if (z.kind === "object_type" && isObject(z.object_type)) m.set(String(z.object_type.name), z.object_type as unknown as ObjectType);
@@ -148,7 +148,8 @@ function typesFrom(list: Record<string, unknown>[]): Map<string, ObjectType> {
   }
   const after = flowsFrom(list);
   for (const [n, a] of m) m.set(n, withSingleInitial(withFlow(a, after)));
-  return m;
+  TYPES.set(list, m);
+  return new Map(m);
 }
 
 function flowsFrom(list: Record<string, unknown>[]): Map<string, Flow> {
@@ -158,6 +159,26 @@ function flowsFrom(list: Record<string, unknown>[]): Map<string, Flow> {
 }
 
 export async function flows(db: Db): Promise<Map<string, Flow>> { return flowsFrom(await allEntries(db)); }
+
+export async function properties(db: Db): Promise<Map<string, Properties>> {
+  const m = new Map<string, Properties>();
+  for (const z of await allEntries(db)) if (z.kind === "properties" && isObject(z.properties)) m.set(String(z.properties.name), z.properties as unknown as Properties);
+  return m;
+}
+
+const carried = (def: ObjectType, values: Record<string, unknown>): string[] =>
+  [...new Set(def.fields.filter((f) => f.type === "properties").flatMap((f) => (Array.isArray(values[f.name]) ? (values[f.name] as unknown[]).filter((x): x is string => typeof x === "string") : [])))];
+
+export function withChoosable(def: ObjectType, props: Map<string, Properties>): ObjectType {
+  const extra = def.fields.flatMap((f) => (f.choosable ?? []).flatMap((x) => props.get(x)?.fields ?? []));
+  return extra.length ? { ...def, fields: [...def.fields, ...extra.filter((f, i) => extra.findIndex((y) => y.name === f.name) === i && !def.fields.some((y) => y.name === f.name))] } : def;
+}
+
+function withProperties(def: ObjectType, values: Record<string, unknown>, props: Map<string, Properties>): ObjectType {
+  const extra: FieldDefinition[] = [];
+  for (const n of carried(def, values)) for (const f of props.get(n)?.fields ?? []) if (!def.fields.some((x) => x.name === f.name) && !extra.some((x) => x.name === f.name)) extra.push(f);
+  return extra.length ? { ...def, fields: [...def.fields, ...extra] } : def;
+}
 
 function withSingleInitial(a: ObjectType): ObjectType {
   const marked = a.initial ? [] : a.states.filter((z) => z.initial);
@@ -202,6 +223,79 @@ export async function defineFlow(db: Db, e: Record<string, unknown>, who: string
   const content = { kind: "flow", flow: { name: n, title, states, initial }, by: who, reason: text(e.reason) ?? "", source: "command", at: new Date().toISOString() };
   const r = await appendEntry(db, `flow:${n}`, content, who);
   return { ok: true, flow: content.flow, seq: r.seq, replaces: !!old, types: users.map((a) => a.name), ...(gone.length ? { dropped: { states: gone } } : {}) };
+}
+
+function checkTarget(fields: FieldDefinition[], da: Map<string, ObjectType>, selbst?: string) {
+  for (const f of fields) if (f.type === "reference" && f.to !== selbst && !da.has(f.to!)) throw new FieldError(`fields.${f.name}.to`, `The type ${f.to} does not exist. ${NEW_TYPE}`);
+}
+
+export async function defineProperties(db: Db, e: Record<string, unknown>, who: string) {
+  const n = name(e.name, "name");
+  const title = text(e.title);
+  if (!title) throw new FieldError("title", "title is the name of the properties as people read it");
+  const fields = checkFields(e.fields);
+  if (!fields.length) throw new FieldError("fields", "Properties have at least one field");
+  fields.forEach((f, i) => {
+    if (f.type === "computed" || f.type === "properties") throw new FieldError(`fields.${i}.type`, `Properties carry stored values; ${f.type} is not possible here`);
+    if (f.default) throw new FieldError(`fields.${i}.default`, "Properties have no default; a default belongs to the states of a type");
+  });
+  checkTarget(fields, await types(db));
+  const old = (await properties(db)).get(n);
+  const content = { kind: "properties", properties: { name: n, title, fields }, by: who, reason: text(e.reason) ?? "", source: "command", at: new Date().toISOString() };
+  const r = await appendEntry(db, `properties:${n}`, content, who);
+  const gone = (old?.fields ?? []).filter((f) => !fields.some((x) => x.name === f.name)).map((f) => f.name);
+  return { ok: true, properties: content.properties, seq: r.seq, replaces: !!old, ...(gone.length ? { dropped: { fields: gone } } : {}) };
+}
+
+type Assignment = { package: string; area: string };
+
+type Layout = { items: Record<string, Assignment>; title: { packages: Record<string, string>; areas: Record<string, string> } };
+
+const ITEM_CATEGORIES = ["type", "flow", "properties", "setting", "link", "rule"] as const;
+
+export async function layout(db: Db): Promise<Layout> {
+  const e: Layout = { items: {}, title: { packages: {}, areas: {} } };
+  for (const z of await allEntries(db)) {
+    if (z.kind !== "assignment" || !isObject(z.assignment)) continue;
+    const { package: package_, area, items } = z.assignment as Assignment & { items: string[] };
+    for (const x of items) e.items[x] = { package: package_, area };
+    const t = isObject(z.title) ? z.title : {};
+    if (text(t.package)) e.title.packages[package_] = text(t.package)!;
+    if (text(t.area)) e.title.areas[`${package_}/${area}`] = text(t.area)!;
+  }
+  return e;
+}
+
+export function checkAssignment(e: Record<string, unknown>): Assignment & { title?: { package?: string; area?: string } } {
+  const package_ = name(e.package, "package"), area = name(e.area, "area");
+  if (e.title !== undefined && !isObject(e.title)) throw new FieldError("title", "title is {package?, area?}: how people read package and area");
+  const t = isObject(e.title) ? { ...(text(e.title.package) ? { package: text(e.title.package)! } : {}), ...(text(e.title.area) ? { area: text(e.title.area)! } : {}) } : {};
+  return { package: package_, area, ...(Object.keys(t).length ? { title: t } : {}) };
+}
+
+export async function assignPackage(db: Db, e: Record<string, unknown>, who: string, vorhanden = true) {
+  const z = checkAssignment(e);
+  if (!Array.isArray(e.items) || !e.items.length || e.items.some((x) => typeof x !== "string")) throw new FieldError("items", `items is a list like ["type:article", "properties:screw"]; categories: ${ITEM_CATEGORIES.join(", ")}`);
+  const items = [...new Set(e.items as string[])];
+  if (vorhanden) {
+    const all = await allEntries(db);
+    const da = new Set<string>([...(await types(db)).keys(), ...(await proposals(db)).keys()].map((n) => `type:${n}`));
+    for (const n of (await flows(db)).keys()) da.add(`flow:${n}`);
+    for (const n of (await properties(db)).keys()) da.add(`properties:${n}`);
+    for (const n of Object.keys(await settings(db))) da.add(`setting:${n}`);
+    for (const x of effectiveLinksFrom(all)) if (typeof x.id === "string") da.add(`link:${x.id}`);
+    for (const x of all) if (x.kind === "rule" && isObject(x.rule) && typeof x.rule.code === "string") da.add(`rule:${x.rule.code}`);
+    const missing = items.filter((x) => !da.has(x));
+    if (missing.length) throw new FieldError("items", `These items do not exist: ${missing.join(", ")}. An item is written <category>:<name>, categories: ${ITEM_CATEGORIES.join(", ")}`);
+  }
+  const now = await layout(db);
+  const before = Object.fromEntries(items.filter((x) => now.items[x]).map((x) => [x, now.items[x]!]));
+  const equals = items.every((x) => now.items[x]?.package === z.package && now.items[x]?.area === z.area)
+    && (!z.title?.package || now.title.packages[z.package] === z.title.package) && (!z.title?.area || now.title.areas[`${z.package}/${z.area}`] === z.title.area);
+  if (equals) return { ok: true, package: z.package, area: z.area, items, already_so: true };
+  const content = { kind: "assignment", assignment: { items, package: z.package, area: z.area }, ...(z.title ? { title: z.title } : {}), by: who, reason: text(e.reason) ?? "", source: "command", at: new Date().toISOString() };
+  const r = await appendEntry(db, `assignment:${z.package}/${z.area}`, content, who);
+  return { ok: true, package: z.package, area: z.area, items, seq: r.seq, ...(Object.keys(before).length ? { before } : {}) };
 }
 
 export async function proposals(db: Db): Promise<Map<string, { object_type: ObjectType; by: string; reason: string; source: string; transitions?: Transition[] }>> {
@@ -283,9 +377,15 @@ function checkDefinition(e: Record<string, unknown>): ObjectType {
   const type = name(e.name, "name");
   const title = text(e.title);
   if (!title) throw new FieldError("title", "title is the name of the type as people read it");
-  if (!Array.isArray(e.fields)) throw new FieldError("fields", "fields is a list of {name, title, type}");
+  const fields = checkFields(e.fields);
+  const states = checkStates(Array.isArray(e.states) ? e.states : []);
+  return checkRest(e, type, title, fields, states);
+}
+
+function checkFields(list: unknown): FieldDefinition[] {
+  if (!Array.isArray(list)) throw new FieldError("fields", "fields is a list of {name, title, type}");
   const seen = new Set<string>();
-  const fields = e.fields.map((f, i): FieldDefinition => {
+  return list.map((f, i): FieldDefinition => {
     if (!isObject(f)) throw new FieldError(`fields.${i}`, "a field is {name, title, type}");
     const n = name(f.name, `fields.${i}.name`);
     if (seen.has(n)) throw new FieldError(`fields.${i}.name`, `The field ${n} is listed twice`);
@@ -299,6 +399,11 @@ function checkDefinition(e: Record<string, unknown>): ObjectType {
     if (f.description !== undefined && typeof f.description !== "string") throw new FieldError(`fields.${i}.description`, "description is a sentence (text)");
     if (text(f.description)) d.description = text(f.description)!;
     if (f.type === "reference") d.to = name(f.to, `fields.${i}.to`);
+    if (f.type === "properties") {
+      if (!Array.isArray(f.choosable) || !f.choosable.length) throw new FieldError(`fields.${i}.choosable`, "choosable names the properties an object of the type can choose, e.g. [\"screw\"]");
+      d.choosable = f.choosable.map((x, j) => name(x, `fields.${i}.choosable.${j}`));
+      if (new Set(d.choosable).size !== d.choosable.length) throw new FieldError(`fields.${i}.choosable`, "Each property appears in choosable once");
+    }
     if (f.type === "computed") d.formula = checkFormula(f.formula, `fields.${i}.formula`);
     if (f.required === true && f.type !== "computed") d.required = true;
     if (f.default !== undefined) {
@@ -307,7 +412,9 @@ function checkDefinition(e: Record<string, unknown>): ObjectType {
     }
     return d;
   });
-  const states = checkStates(Array.isArray(e.states) ? e.states : []);
+}
+
+function checkRest(e: Record<string, unknown>, type: string, title: string, fields: FieldDefinition[], states: State[]): ObjectType {
   const def: ObjectType = { name: type, title, fields, states };
   for (const f of fields) for (const b of f.default?.when ?? []) if (b !== CREATE && !states.some((z) => z.name === b)) throw new FieldError(`fields.${f.name}.default.when`, `when names ${CREATE} or states of the type; ${b} does not exist`);
   if (e.title_fields !== undefined) {
@@ -321,8 +428,10 @@ function checkDefinition(e: Record<string, unknown>): ObjectType {
     });
   }
   if (e.columns !== undefined) {
-    if (!Array.isArray(e.columns) || !e.columns.length) throw new FieldError("columns", "columns is a list of the type's own fields that a list of this type shows, in this order");
+    if (!Array.isArray(e.columns) || !e.columns.length) throw new FieldError("columns", `columns is a list of own fields that a list of this type shows, in this order; ${COLUMN_TITLE} is the title of the object, ${COLUMN_STATE} its state`);
     def.columns = e.columns.map((x, i) => {
+      if ((e.columns as unknown[]).indexOf(x) !== i) throw new FieldError(`columns.${i}`, `${String(x)} is listed twice in columns`);
+      if (KEIN_FELD.includes(x)) return x as string;
       const n = name(x, `columns.${i}`);
       if (!fields.some((y) => y.name === n)) throw new FieldError(`columns.${i}`, `The field ${n} does not exist on the type`);
       if ((e.columns as unknown[]).indexOf(x) !== i) throw new FieldError(`columns.${i}`, `${n} is listed twice in columns`);
@@ -498,7 +607,13 @@ export async function defineType(db: Db, e: Record<string, unknown>, who: string
   const stored: ObjectType = after ? { ...def, flow: after.name, states: def.states.filter((z) => !after.states.some((y) => y.name === z.name)) } : def;
   if (after && e.initial === undefined) delete stored.initial;
   const da = await types(db);
-  for (const f of def.fields) if (f.type === "reference" && f.to !== def.name && !da.has(f.to!)) throw new FieldError(`fields.${f.name}.to`, `The type ${f.to} does not exist. ${NEW_TYPE}`);
+  checkTarget(def.fields, da, def.name);
+  const props = def.fields.some((f) => f.choosable) ? await properties(db) : new Map<string, Properties>();
+  for (const f of def.fields) for (const x of f.choosable ?? []) {
+    if (!props.has(x)) throw new FieldError(`fields.${f.name}.choosable`, `The properties ${x} does not exist; there are ${[...props.keys()].join(", ") || "nothing"}. New ones are created with properties.define.`);
+    const duplicate = props.get(x)!.fields.find((y) => def.fields.some((z) => z.name === y.name));
+    if (duplicate) throw new FieldError(`fields.${f.name}.choosable`, `The field ${duplicate.name} of the properties ${x} already exists on the type ${def.name}`);
+  }
   for (const f of def.fields) for (const g of f.formula ? counted(f.formula) : []) {
     const type = g.type === def.name ? def : da.get(g.type);
     if (!type?.fields.some((x) => x.name === g.via && x.type === "reference" && x.to === def.name)) throw new FieldError(`fields.${f.name}.formula`, `Counting goes through a reference field ${g.via} of type ${g.type} to ${def.name}; it does not exist`);
@@ -550,6 +665,19 @@ async function definition(db: Db, type: unknown): Promise<ObjectType> {
   return d;
 }
 
+async function meant(db: Db, type: string, text: string): Promise<string> {
+  const glatt = (x: unknown) => String(x).toLowerCase().replace(/\s+/g, " ").trim();
+  const def = (await types(db)).get(type);
+  const titleFields = def?.title_fields ?? def?.fields.filter((f) => f.type === "text").map((f) => f.name) ?? [];
+  const title = (o: ObjectRecord) => titleFields.map((n) => o.values[n]).filter((x) => x != null && x !== "").join(" ");
+  const t = glatt(text);
+  const hits = (await (await openReading(db)).allOf(type)).filter((o) => glatt(title(o)) === t || titleFields.some((n) => o.values[n] != null && glatt(o.values[n]) === t));
+  const name_ = (o: ObjectRecord) => `${o.id} ("${title(o)}")`;
+  if (hits.length === 1) return `You probably mean ${name_(hits[0]!)}: set the code ${hits[0]!.id}.`;
+  if (hits.length > 1) return `The text matches ${hits.length} objects ${type}, e.g. ${hits.slice(0, 5).map(name_).join(", ")}; set the code of the one you mean.`;
+  return `No object ${type} matches "${text}" by its title. The field wants the code of an object ${type}; object.create with type ${type} creates a new one.`;
+}
+
 async function latest(db: Db, type: string, id: string): Promise<ObjectRecord | null> {
   const [r] = await db.query<Record<string, unknown>>(
     "SELECT seq::text AS seq, type, id, values, state, by, at FROM object_revision WHERE type = $1 AND id = $2 ORDER BY object_revision.seq DESC LIMIT 1", [type, id]);
@@ -572,9 +700,23 @@ async function checkValues(db: Db, def: ObjectType, values: Record<string, unkno
     if ((f.type === "number" || f.type === "amount") && (typeof w !== "number" || !Number.isFinite(w))) throw wrong("a number");
     if (f.type === "text" && typeof w !== "string") throw wrong("a text");
     if (f.type === "date" && (typeof w !== "string" || Number.isNaN(Date.parse(w)))) throw wrong("a date");
+    if (f.type === "properties") {
+      if (!Array.isArray(w) || w.some((x) => typeof x !== "string") || new Set(w).size !== w.length) throw wrong("a list of names of properties, each once");
+      const props = await properties(db);
+      const missing = (w as string[]).filter((x) => !props.has(x));
+      if (missing.length) throw new FieldError(`values.${n}`, `The properties ${missing.join(", ")} does not exist; there are ${[...props.keys()].join(", ") || "nothing"}. New ones are created with properties.define.`);
+      const not = (w as string[]).filter((x) => !(f.choosable ?? []).includes(x));
+      if (not.length) throw new FieldError(`values.${n}`, `${f.title} does not allow ${not.join(", ")}; choosable are ${(f.choosable ?? []).join(", ") || "nothing"}. To allow more, use type.define with choosable on the field ${f.name} shut.`);
+      const da = new Map(((await types(db)).get(def.name) ?? def).fields.map((x) => [x.name, `the type ${def.name}`]));
+      for (const e of w as string[]) for (const y of props.get(e)!.fields) {
+        const already = da.get(y.name);
+        if (already) throw new FieldError(`values.${n}`, `The field ${y.name} of the properties ${e} already exists on ${already}`);
+        da.set(y.name, `the properties ${e}`);
+      }
+    }
     if (f.type === "reference") {
       if (typeof w !== "string") throw wrong(`the id of an object of type ${f.to}`);
-      if (!(await latest(db, f.to!, w))) throw new FieldError(`values.${n}`, `An object ${f.to} ${w} does not exist`);
+      if (!(await latest(db, f.to!, w))) throw new FieldError(`values.${n}`, `An object ${f.to} ${w} does not exist. ${await meant(db, f.to!, w)}`);
     }
   }
 }
@@ -601,8 +743,8 @@ const LOCK = "LOCK TABLE object_revision IN SHARE ROW EXCLUSIVE MODE";
 type Written = { object: ObjectRecord; before: string | null };
 
 async function insertObject(tx: Db, e: Record<string, unknown>, who: string, checkOnly = false): Promise<Written> {
-  const def = await definition(tx, e.type);
   const input = isObject(e.values) ? e.values : {};
+  const def = withProperties(await definition(tx, e.type), input, await properties(tx));
   await checkValues(tx, def, input);
   const named = checkState(def, e.state);
   const state = named ?? def.initial ?? null;
@@ -711,7 +853,7 @@ class Reading {
   private index = new Map<string, Map<string, ObjectRecord[]>>();
   private value = new Map<string, unknown>();
   private cached = new WeakSet<object>();
-  constructor(readonly db: Db, readonly all: Map<string, ObjectType>) {}
+  constructor(readonly db: Db, readonly all: Map<string, ObjectType>, readonly own: Map<string, Properties> = new Map()) {}
   private instance?: Promise<Record<string, unknown>>;
   instanceValues() { return (this.instance ??= settings(this.db)); }
   private remember(r: Record<string, unknown>): ObjectRecord { const o = asObject(r); this.cached.add(o.values); this.revision.set(key(o.type, o.id), o); return o; }
@@ -778,7 +920,7 @@ class Reading {
   }
 }
 
-async function openReading(db: Db): Promise<Reading> { return new Reading(db, await types(db)); }
+async function openReading(db: Db): Promise<Reading> { return new Reading(db, await types(db), await properties(db)); }
 
 export async function pointingToVia(db: Db, paths: { type: string; via: string }[], id: string): Promise<ObjectRecord[][]> {
   if (!paths.length) return [];
@@ -792,7 +934,8 @@ export async function pointingToVia(db: Db, paths: { type: string; via: string }
 }
 
 async function computeFields(l: Reading, o: Pick<ObjectRecord, "type" | "id" | "values">, without?: { type: string; id: string }, only?: Set<string>): Promise<Record<string, unknown>> {
-  const def = l.all.get(o.type);
+  const type = l.all.get(o.type);
+  const def = type && l.own.size ? withProperties(type, o.values, l.own) : type;
   if (def && Object.keys(o.values).some((n) => !def.fields.some((f) => f.name === n))) o = { ...o, values: Object.fromEntries(Object.entries(o.values).filter(([n]) => def.fields.some((f) => f.name === n))) };
   const fields = def?.fields.filter((f) => f.type === "computed" && f.formula && (!only || only.has(f.name))) ?? [];
   if (!fields.length) return o.values;
@@ -991,16 +1134,21 @@ export async function updateObjectCommand(db: Db, e: Record<string, unknown>, wh
 }
 
 async function updateObject(tx: Db, e: Record<string, unknown>, who: string): Promise<Written> {
-  const def = await definition(tx, e.type);
+  const typeDef = await definition(tx, e.type);
   const id = text(e.id);
   if (!id) throw new FieldError("id", "id is the id of the object");
   const expected = Number(e.expected_revision);
   if (e.expected_revision === undefined || !Number.isInteger(expected) || expected < 1) throw new FieldError("expected_revision", "expected_revision is the revision of the object the change is based on (revision from object.get)");
   const fresh = isObject(e.values) ? e.values : {};
-  await checkValues(tx, def, fresh);
+  const old = await latest(tx, typeDef.name, id);
+  if (!old) throw new FieldError("id", `An object ${typeDef.name} ${id} does not exist`);
+  const props = await properties(tx);
+  const def = withProperties(typeDef, { ...old.values, ...fresh }, props);
+  const dropped = withProperties(typeDef, old.values, props).fields.filter((f) => !def.fields.some((x) => x.name === f.name));
+  await checkValues(tx, dropped.length ? { ...def, fields: [...def.fields, ...dropped] } : def, fresh);
+  const filled = dropped.filter((f) => !empty({ ...old.values, ...fresh }[f.name]));
+  if (filled.length) throw new FieldError(`values.${filled[0]!.name}`, `Without these properties, fields that still hold values would be dropped: ${filled.map((f) => f.name).join(", ")}; set them to null in the same call`);
   const newState = e.state === undefined ? undefined : checkState(def, e.state);
-  const old = await latest(tx, def.name, id);
-  if (!old) throw new FieldError("id", `An object ${def.name} ${id} does not exist`);
   if (old.revision !== expected) throw new StaleRevision(old.revision, expected);
   const combined = { ...old.values, ...fresh };
   const values = newState ? await fillDefaults(tx, def, { id, values: combined }, [newState]) : combined;
@@ -1054,7 +1202,9 @@ export async function getObject(db: Db, e: Record<string, unknown>) {
   const history = e.history === true
     ? (await db.query<Record<string, unknown>>("SELECT seq::text AS seq, type, id, values, state, by, at FROM object_revision WHERE type = $1 AND id = $2 ORDER BY object_revision.seq", [def.name, id])).map(asObject)
     : undefined;
-  return { ok: true, type: def, object: { ...o, values: await computeFields(await openReading(db), o, undefined, onlyFields(def, e.fields)) }, ...(history ? { history } : {}) };
+  const l = await openReading(db);
+  const itsType = withProperties(def, o.values, l.own);
+  return { ok: true, type: itsType, object: { ...o, values: await computeFields(l, o, undefined, onlyFields(itsType, e.fields)) }, ...(history ? { history } : {}) };
 }
 
 function onlyFields(def: ObjectType, fields: unknown): Set<string> | undefined {

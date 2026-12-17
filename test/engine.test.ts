@@ -31,7 +31,7 @@ describe("The engine on the database", () => {
     await expect(z.call("does.not.exist", {})).rejects.toMatchObject({ status: 404 });
   });
   it("logic.revert: the previous version is in effect again, without one the thing is gone, a reversal can be reverted", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     const types = async () => ((await z.call("type.list", {})) as { types: { name: string; fields: { name: string }[] }[] }).types;
     const define = async (fields: unknown[]) => {
       await z.call("type.define", { name: "crate", title: "Crate", fields, states: [{ name: "initial", title: "Start" }], initial: "initial", reason: "g" });
@@ -49,7 +49,7 @@ describe("The engine on the database", () => {
     await z.call("logic.revert", { table: "entry", seq: r.seq });
     expect((await types())[0]!.fields.map((f) => f.name)).toEqual(["color"]);
     const lines = ((await z.call("logic.entries", {})) as { entries: { seq: number; recorded_by: string; content: Record<string, unknown> }[] }).entries;
-    expect(lines.find((x) => x.seq === r.seq)).toMatchObject({ recorded_by: "Erika", content: { kind: "reverted", table: "entry", seq: second, reason: "wrong" } });
+    expect(lines.find((x) => x.seq === r.seq)).toMatchObject({ recorded_by: "Maria", content: { kind: "reverted", table: "entry", seq: second, reason: "wrong" } });
     expect(lines.some((x) => x.seq === second)).toBe(true);
     expect(((await z.call("type.list", {})) as { proposals: unknown[] }).proposals).toEqual([]);
     await z.call("object.create", { type: "crate", values: {} });
@@ -76,7 +76,7 @@ describe("The engine on the database", () => {
     await expect(z.call("logic.revert", { table: "rule", seq: 1 })).rejects.toMatchObject({ status: 400 });
   });
   it("apply: a new rule only if the engine knows its conditions; refused with a sentence, nothing applied halfway", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("type.define", { name: "crate", title: "Crate", fields: [{ name: "color", title: "Color", type: "text" }], states: [{ name: "open", title: "Open" }], initial: "open" });
     await z.call("type.accept", { name: "crate" });
     const rule = (condition: unknown, code = "r1") => ({ kind: "rule", rule: { code, message: "Only with color", origin: "Trial", actions: ["crate.open"], condition } });
@@ -94,19 +94,19 @@ describe("The engine on the database", () => {
     expect(await z.call("logic.apply", { source: "q", entries: [good] })).toMatchObject({ already_there: 1 });
   });
   it("apply: relations are refused with a sentence; a rule only waits for a <type>.<state> that exists", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("type.define", { name: "warehouse", title: "Warehouse", fields: [{ name: "slot", title: "Slot", type: "text" }], states: [{ name: "there", title: "There" }], initial: "there" });
     await z.call("type.accept", { name: "warehouse" });
     await z.call("type.define", { name: "crate", title: "Crate", fields: [{ name: "warehouse", title: "Warehouse", type: "reference", to: "warehouse" }], states: [{ name: "open", title: "Open" }], initial: "open" });
     await z.call("type.accept", { name: "crate" });
     const v = (via: string) => ({ kind: "relation", relation: { id: `v-${via}`, on: "warehouse.there", via, to: "crate", sentence: "The warehouse is there" } });
-    for (const u of ["product", "warehouse"]) await expect(z.call("logic.apply", { source: "q", entries: [v(u)] })).rejects.toThrow(/relations do not work on objects yet/);
+    for (const u of ["article", "warehouse"]) await expect(z.call("logic.apply", { source: "q", entries: [v(u)] })).rejects.toThrow(/relations do not work on objects yet/);
     const rule = (event: string) => ({ kind: "rule", rule: { code: `r-${event}`, message: "Only once the warehouse is there", origin: "Trial", actions: ["crate.open"], condition: { type: "event", event } } });
     for (const e of ["chat", "warehouse.updated", "warehouse.gone"]) await expect(z.call("logic.apply", { source: "q", entries: [rule(e)] })).rejects.toThrow(new RegExp(`event "${e.replace(".", "\\.")}" does not exist`));
     expect(await z.call("logic.apply", { source: "q", entries: [rule("warehouse.there")] })).toMatchObject({ fresh: 1 });
   });
   it("flow: states once; a type with a flow has them first and its own in addition; a new version applies to every type; a state with objects stays", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     const stages = (...n: string[]) => n.map((name) => ({ name, title: name }));
     await expect(z.call("type.define", { name: "note", title: "Note", fields: [], flow: "unicorn" })).rejects.toThrow(/The flow unicorn does not exist/);
     expect(await z.call("flow.define", { name: "stages", title: "Stages", states: stages("draft", "free", "gone") })).toMatchObject({ ok: true, flow: { initial: "draft" }, types: [] });
@@ -140,8 +140,8 @@ describe("The engine on the database", () => {
     await expect(z.call("logic.revert", { table: "entry", seq: after[0]!.seq })).rejects.toThrow(/The flow stages is used by the types note, sheet/);
   });
   it("revert: only logic.revert; a reverted line and an emptied setting are refused with a sentence", async () => {
-    const z = connect(async () => db, "Erika");
-    const back = { kind: "reverted", id: "r1", who: "Erika", at: "2026-12-16T12:00:00Z" };
+    const z = connect(async () => db, "Maria");
+    const back = { kind: "reverted", id: "r1", who: "Maria", at: "2026-12-16T12:00:00Z" };
     expect(await z.call("logic.apply", { source: "q", entries: [back] })).toMatchObject({ fresh: 1 });
     expect(await z.call("logic.settings.set", { key: "crates_shut", value: null })).toMatchObject({ seq: expect.any(Number) });
     await z.call("type.define", { name: "crate", title: "Crate", fields: [{ name: "color", title: "Color", type: "text" }], states: [{ name: "open", title: "Open" }], initial: "open" });
@@ -154,7 +154,7 @@ describe("The engine on the database", () => {
     expect(((await z.call("logic.settings.get", {})) as { settings: Record<string, unknown> }).settings.crates_shut).toBe("yes");
   });
   it("setting: a rule on an object reads the value of the instance; not the keys of the shell; without a value \"not set\"", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("type.define", { name: "crate", title: "Crate", fields: [{ name: "color", title: "Color", type: "text" }], states: [{ name: "open", title: "Open" }, { name: "shut", title: "To" }], initial: "open" });
     await z.call("type.accept", { name: "crate" });
     const rule = (setting: string) => ({ kind: "rule", rule: { code: `r-${setting}`, message: "Close crates only if allowed", origin: "Trial", actions: ["crate.shut"], condition: { type: "setting", setting, is: "equals", value: true } } });
@@ -169,7 +169,7 @@ describe("The engine on the database", () => {
     expect((await check()).possible).toBe(true);
   });
   it("event: a rule on an object sees its state changes; a deadline since an event counts from the latest", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     await z.call("type.define", { name: "crate", title: "Crate", fields: [{ name: "color", title: "Color", type: "text" }], states: [{ name: "open", title: "Open" }, { name: "checked", title: "Checked" }, { name: "shut", title: "To" }], initial: "open" });
     await z.call("type.accept", { name: "crate" });
     const rule = (code: string, action: string, condition: unknown) => ({ kind: "rule", rule: { code, message: code, origin: "Trial", actions: [action], condition } });
@@ -186,7 +186,7 @@ describe("The engine on the database", () => {
     expect((await check("shut")).possible).toBe(true);
   });
   it("type.define names what is dropped compared to the version in effect; nothing for a new type", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     const def = { name: "crate", title: "Crate", fields: [{ name: "color", title: "Color", type: "text" }, { name: "weight", title: "Weight", type: "number" }], states: [{ name: "open", title: "Open" }], initial: "open", columns: ["color", "weight"] };
     expect(await z.call("type.define", def)).not.toHaveProperty("dropped");
     await z.call("type.accept", { name: "crate" });
@@ -194,7 +194,7 @@ describe("The engine on the database", () => {
     expect(await z.call("type.define", { name: "crate", title: "Crate", fields: [def.fields[0]] })).toMatchObject({ dropped: { fields: ["weight"], states: ["open"], columns: ["color", "weight"], initial: ["open"] } });
   });
   it("type.accept says when the setting menu does not name the type; nothing without the setting or when named", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     const type = async (name: string) => { await z.call("type.define", { name, title: name, fields: [{ name: "x", title: "X", type: "text" }], states: [] }); return z.call("type.accept", { name }); };
     expect(await type("barrel")).not.toHaveProperty("menu");
     const { seq } = (await z.call("logic.settings.set", { key: "menu", value: { sections: [{ title: "Warehouse", types: ["barrel"] }] }, reason: "Trial" })) as { seq: number };
@@ -203,7 +203,7 @@ describe("The engine on the database", () => {
     await z.call("logic.revert", { table: "setting", seq });
   });
   it("next on states: type.accept creates one link per transition, none twice, each can be reverted; without next nothing changes", async () => {
-    const z = connect(async () => db, "Erika");
+    const z = connect(async () => db, "Maria");
     const link = async () => ((await z.call("logic.entries", {})) as { entries: { seq: number; content: { kind: string; link?: { id: string } } }[] }).entries.filter((e) => e.content.kind === "link");
     const stages = [{ name: "draft", title: "Draft", next: ["released"] }, { name: "released", title: "Released", next: ["done", "draft"] }, { name: "done", title: "Done" }];
     const v = (await z.call("type.define", { name: "inspection", title: "Inspection", fields: [], states: stages, initial: "draft" })) as { transitions: unknown[]; proposed: { states: object[] } };

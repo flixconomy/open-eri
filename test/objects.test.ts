@@ -56,8 +56,8 @@ describe("Types and objects by command, on an empty database", () => {
     expect((await failure("object.create", { type: "a", values: {} }))?.[1]).toBe("T is required");
     expect((await failure("object.create", { type: "a", values: { t: " " } }))?.[1]).toBe("T is required");
     expect((await failure("object.create", { type: "b", values: { n: "two" } }))?.[1]).toBe("N is a number");
-    expect((await failure("type.define", { name: "c", title: "C", fields: [{ name: "v", title: "V", type: "yesno" }] }))?.[1]).toBe("type is one of: text, number, amount, date, reference, computed");
-    expect((await failure("object.create", { type: "b", values: { shut: "a-9" } }))?.[1]).toBe("An object a a-9 does not exist");
+    expect((await failure("type.define", { name: "c", title: "C", fields: [{ name: "v", title: "V", type: "yesno" }] }))?.[1]).toBe("type is one of: text, number, amount, date, reference, computed, properties");
+    expect((await failure("object.create", { type: "b", values: { shut: "a-9" } }))?.[1]).toBe("An object a a-9 does not exist. No object a matches \"a-9\" by its title. The field wants the code of an object a; object.create with type a creates a new one.");
     expect((await failure("object.update", { type: "a", id: "a-1", expected_revision: 3, state: "z" }))?.[1]).toBe("The type a does not have the state z; there are x, y");
     expect((await failure("type.define", { name: "c", title: "C", fields: [{ name: "v", title: "V", type: "reference", to: "d" }] }))?.[1]).toBe(`The type d does not exist. ${NEW_TYPE}`);
     expect((await failure("type.accept", { name: "c" }))?.[1]).toBe("For type c there is no open proposal");
@@ -403,7 +403,7 @@ describe("The way to what does not exist yet", () => {
     const description = (n: string) => String(TOOLS.find((w) => w.name === n)?.description);
     expect(description("type.define").startsWith(NEW_TYPE)).toBe(true);
     expect(NEW_TYPE).toMatch(/without commitment and with the fields you think are right/);
-    expect(description("flow.define")).toMatch(/^Defines a flow, or creates it if it does not exist yet/);
+    expect(description("flow.define")).toMatch(/^If a flow does not exist yet, it is created here\./);
     const z = connect(async () => db);
     await expect(z.call("object.list", { type: "unicorn" })).rejects.toThrow(NEW_TYPE);
     await expect(z.call("logic.link", { on: "chat-message", action: "unicorn.create" })).rejects.toThrow(NEW_ACTION);
